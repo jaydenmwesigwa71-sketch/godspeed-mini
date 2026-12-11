@@ -1,0 +1,8 @@
+const $=id=>document.getElementById(id);
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3000)}
+function suggest(s){$('prompt').value=s;$('prompt').focus()}
+$('file').addEventListener('change',async e=>{for(const f of e.target.files){const fd=new FormData();fd.append('file',f);toast('Uploading '+f.name+'...');try{const r=await fetch('/upload',{method:'POST',body:fd});const j=await r.json();if(!r.ok)throw Error(j.error);toast('Uploaded '+j.name);location.reload()}catch(err){toast(err.message)}}});
+async function removeDoc(id){if(!confirm('Remove this document?'))return;await fetch('/delete/'+id,{method:'POST'});location.reload()}
+function addMsg(text,who){$('welcome').style.display='none';const d=document.createElement('div');d.className='msg '+who;d.textContent=text;$('messages').appendChild(d);d.scrollIntoView({behavior:'smooth',block:'end'});return d}
+async function sendMessage(){const q=$('prompt').value.trim();if(!q)return;$('prompt').value='';addMsg(q,'user');const pending=addMsg('GODSPEED is analysing...','ai loading');$('send').disabled=true;try{const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q})});const j=await r.json();if(!r.ok)throw Error(j.error);pending.textContent=j.reply;pending.classList.remove('loading')}catch(e){pending.textContent='Error: '+e.message;pending.classList.remove('loading')}finally{$('send').disabled=false}}
+$('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}});
