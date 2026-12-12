@@ -4,34 +4,52 @@ import re
 import io
 import uuid
 import sqlite3
+import logging
 from datetime import datetime
 
 from flask import (
-    Flask, render_template, request, jsonify, send_file
+    Flask, render_template, request, jsonify,
+    send_file, abort
 )
 from werkzeug.utils import secure_filename
 from google import genai
 from google.genai import types
 
+
+# ==================================================
+# GODSPEED CONFIGURATION
+# ==================================================
+
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET", "change-this-secret")
+app.secret_key = os.environ.get(
+    "FLASK_SECRET", "change-this-secret"
+)
+
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 
 DB = os.environ.get("GODSPEED_DB", "godspeed.db")
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "uploads")
 EDIT_DIR = os.environ.get("EDIT_DIR", "edited_documents")
 
+MODEL = os.environ.get(
+    "GEMINI_MODEL",
+    "gemini-3.1-flash-lite"
+)
+
+ALLOWED = {
+    "pdf", "docx", "xlsx", "csv",
+    "txt", "pptx", "md"
+}
+
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(EDIT_DIR, exist_ok=True)
 
-ALLOWED = {"pdf", "docx", "xlsx", "csv", "txt", "pptx", "md"}
-
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+logging.basicConfig(level=logging.INFO)
 
 
-# --------------------------------------------------
+# ==================================================
 # DATABASE
-# --------------------------------------------------
+# ==================================================
 
 def db():
     connection = sqlite3.connect(DB)
@@ -62,9 +80,9 @@ def db():
     return connection
 
 
-# --------------------------------------------------
-# AI CLIENT
-# --------------------------------------------------
+# ==================================================
+# GEMINI AI
+# ==================================================
 
 def get_ai_client():
     key = os.environ.get("GEMINI_API_KEY")
@@ -77,7 +95,7 @@ def get_ai_client():
     return genai.Client(api_key=key)
 
 
-def ask_ai(prompt, system_instruction=None, temperature=0.2):
+def ask_ai(prompt, system_instruction, temperature=0.25):
     client = get_ai_client()
 
     response = client.models.generate_content(
@@ -92,20 +110,26 @@ def ask_ai(prompt, system_instruction=None, temperature=0.2):
     return response.text or ""
 
 
-# --------------------------------------------------
+# ==================================================
 # DOCUMENT EXTRACTION
-# --------------------------------------------------
+# ==================================================
 
 def extract(path, ext):
 
     if ext in {"txt", "md", "csv"}:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            return f.read()
+        with open(
+            path,
+            "r",
+            encoding="utf-8",
+            errors="ignore"
+        ) as file:
+            return file.read()
 
     if ext == "pdf":
         import pypdf
 
         reader = pypdf.PdfReader(path)
+
         return "\n".join(
             page.extract_text() or ""
             for page in reader.pages
@@ -115,19 +139,21 @@ def extract(path, ext):
         from docx import Document
 
         document = Document(path)
-        output = []
+        parts = []
 
         for paragraph in document.paragraphs:
             if paragraph.text.strip():
-                output.append(paragraph.text)
+                parts.append(paragraph.text)
 
         for table in document.tables:
             for row in table.rows:
-                output.append(
-                    " | ".join(cell.text for cell in row.cells)
+                parts.append(
+                    " | ".join(
+                        cell.text for cell in row.cells
+                    )
                 )
 
-        return "\n".join(output)
+        return "\n".join(parts)
 
     if ext == "xlsx":
         from openpyxl import load_workbook
@@ -138,10 +164,10 @@ def extract(path, ext):
             read_only=True
         )
 
-        output = []
+        parts = []
 
         for sheet in workbook.worksheets:
-            output.append("SHEET: " + sheet.title)
+            parts.append("SHEET: " + sheet.title)
 
             for row in sheet.iter_rows(values_only=True):
                 values = [
@@ -151,71 +177,81 @@ def extract(path, ext):
                 ]
 
                 if values:
-                    output.append(" | ".join(values))
+                    parts.append(" | ".join(values))
 
         workbook.close()
-        return "\n".join(output)
+        return "\n".join(parts)
 
     if ext == "pptx":
         from pptx import Presentation
 
         presentation = Presentation(path)
-        output = []
+        parts = []
 
-        for number, slide in enumerate(presentation.slides, 1):
-            output.append(f"SLIDE {number}")
+        for number, slide in enumerate(
+            presentation.slides, 1
+        ):
+            parts.append(f"SLIDE {number}")
 
             for shape in slide.shapes:
                 if hasattr(shape, "text") and shape.text:
-                    output.append(shape.text)
+                    parts.append(shape.text)
 
-        return "\n".join(output)
+        return "\n".join(parts)
 
     return ""
 
 
-# --------------------------------------------------
-# SMART DOCUMENT RETRIEVAL
-# --------------------------------------------------
+# ==================================================
+# SMART DOCUMENT SEARCH
+# ==================================================
 
 STOPWORDS = {
-    "the", "and", "for", "are", "was", "were", "with",
-    "that", "this", "from", "what", "when", "where",
-    "which", "who", "how", "does", "did", "can", "could",
-    "would", "should", "about", "into", "your", "you",
-    "have", "has", "had", "its", "their", "there",
-    "then", "than", "also", "please", "tell", "show",
-    "give", "find", "explain", "according", "document",
-    "documents", "file", "files"
+    "the", "and", "for", "are", "was", "were",
+    "with", "that", "this", "from", "what",
+    "when", "where", "which", "who", "how",
+    "does", "did", "can", "could", "would",
+    "should", "about", "into", "your", "you",
+    "have", "has", "had", "their", "there",
+    "then", "than", "also", "please", "tell",
+    "show", "give", "find", "explain", "according",
+    "document", "documents", "file", "files"
 }
 
 
-def split_into_chunks(text, size=2200, overlap=300):
-    text = re.sub(r"\r", "\n", text or "")
+def split_into_chunks(text, size=2200, overlap=250):
+    text = (text or "").replace("\r", "\n")
+
     paragraphs = [
-        p.strip()
-        for p in text.split("\n")
-        if p.strip()
+        item.strip()
+        for item in text.split("\n")
+        if item.strip()
     ]
 
     chunks = []
     current = ""
 
     for paragraph in paragraphs:
+
         if len(paragraph) > size:
             if current:
                 chunks.append(current)
                 current = ""
 
             start = 0
+
             while start < len(paragraph):
-                chunks.append(paragraph[start:start + size])
+                chunks.append(
+                    paragraph[start:start + size]
+                )
                 start += size - overlap
 
             continue
 
         if len(current) + len(paragraph) + 1 <= size:
-            current += ("\n" if current else "") + paragraph
+            current += (
+                "\n" if current else ""
+            ) + paragraph
         else:
             if current:
                 chunks.append(current)
@@ -229,18 +265,19 @@ def split_into_chunks(text, size=2200, overlap=300):
 
 
 def retrieve_document_context(question, documents):
+
     if not documents:
         return ""
 
-    question_lower = question.lower().strip()
+    lowered_question = question.lower().strip()
 
     greetings = {
-        "hi", "hello", "hey", "good morning",
-        "good afternoon", "good evening", "thanks",
-        "thank you", "how are you"
+        "hi", "hello", "hey",
+        "good morning", "good afternoon",
+        "good evening", "thanks", "thank you"
     }
 
-    if question_lower in greetings:
+    if lowered_question in greetings:
         return ""
 
     terms = [
@@ -249,36 +286,50 @@ def retrieve_document_context(question, documents):
         if word.lower() not in STOPWORDS
     ]
 
-    generic_reference = any(phrase in question_lower for phrase in [
-        "this document", "this file", "the document",
-        "the file", "what does this say", "summarise this",
-        "summarize this", "read this", "explain this",
-        "what is in this", "uploaded document",
-        "uploaded file"
-    ])
+    generic_reference = any(
+        phrase in lowered_question
+        for phrase in [
+            "this document",
+            "this file",
+            "what does this say",
+            "summarise this",
+            "summarize this",
+            "read this",
+            "explain this",
+            "what is in this",
+            "uploaded document",
+            "uploaded file",
+            "what does it say"
+        ]
+    )
 
     candidates = []
 
     for document in documents:
+
         name = document["name"]
         content = document["content"] or ""
 
-        document_chunks = split_into_chunks(content)
+        for index, chunk in enumerate(
+            split_into_chunks(content)
+        ):
 
-        for index, chunk in enumerate(document_chunks):
-            lower = chunk.lower()
+            lower_chunk = chunk.lower()
             score = 0
 
             for term in terms:
-                occurrences = lower.count(term)
+                occurrences = lower_chunk.count(term)
+
                 if occurrences:
                     score += min(occurrences, 5) * 2
 
-            for term in terms:
                 if term in name.lower():
                     score += 4
 
-            if question_lower and question_lower in lower:
+            if (
+                len(lowered_question) > 5
+                and lowered_question in lower_chunk
+            ):
                 score += 10
 
             if score > 0:
@@ -294,42 +345,40 @@ def retrieve_document_context(question, documents):
         reverse=True
     )
 
-    # If the question is broad, include the latest uploaded
-    # document so questions like "What does this say?" work.
-    if not candidates and generic_reference:
+    if not candidates:
+        if not documents:
+            return ""
+
         latest = documents[0]
 
-        return (
-            f"SOURCE DOCUMENT: {latest['name']}\n"
-            + "\n\n".join(
-                split_into_chunks(latest["content"])[:4]
-            )
+        chunks = split_into_chunks(
+            latest["content"]
         )
 
-    # If no terms match, provide a small amount of context
-    # from the newest document instead of pretending there
-    # are no uploaded documents.
-    if not candidates:
-        latest = documents[0]
+        if generic_reference:
+            chosen = chunks[:4]
+        else:
+            chosen = chunks[:2]
 
         return (
-            f"SOURCE DOCUMENT: {latest['name']}\n"
-            + "\n\n".join(
-                split_into_chunks(latest["content"])[:2]
-            )
+            "SOURCE DOCUMENT: "
+            + latest["name"]
+            + "\n"
+            + "\n\n".join(chosen)
         )
 
     selected = []
-    per_document = {}
+    counts = {}
 
     for item in candidates:
+
         name = item["name"]
 
-        if per_document.get(name, 0) >= 3:
+        if counts.get(name, 0) >= 3:
             continue
 
         selected.append(item)
-        per_document[name] = per_document.get(name, 0) + 1
+        counts[name] = counts.get(name, 0) + 1
 
         if len(selected) >= 8:
             break
@@ -338,54 +387,78 @@ def retrieve_document_context(question, documents):
 
     for item in selected:
         context.append(
-            f"SOURCE DOCUMENT: {item['name']}\n"
-            f"PASSAGE:\n{item['text']}"
+            "SOURCE DOCUMENT: "
+            + item["name"]
+            + "\nPASSAGE:\n"
+            + item["text"]
         )
 
     return "\n\n--------------------\n\n".join(context)
 
 
-# --------------------------------------------------
-# HOME
-# --------------------------------------------------
+# ==================================================
+# HOME PAGE
+# ==================================================
 
 @app.get("/")
 def home():
+
     connection = db()
 
-    documents = connection.execute(
-        "SELECT id, name, created FROM docs ORDER BY created DESC"
-    ).fetchall()
+    documents = connection.execute("""
+        SELECT id, name, created
+        FROM docs
+        ORDER BY created DESC
+    """).fetchall()
 
     connection.close()
 
-    return render_template("index.html", docs=documents)
+    return render_template(
+        "index.html",
+        docs=documents
+    )
 
 
-# --------------------------------------------------
+# ==================================================
 # UPLOAD DOCUMENT
-# --------------------------------------------------
+# ==================================================
 
 @app.post("/upload")
 def upload():
+
     if "file" not in request.files:
-        return jsonify(error="Choose a file first."), 400
+        return jsonify(
+            error="Choose a file first."
+        ), 400
 
     file = request.files["file"]
 
     if not file.filename:
-        return jsonify(error="Choose a file first."), 400
+        return jsonify(
+            error="Choose a file first."
+        ), 400
 
     name = secure_filename(file.filename)
-    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+    ext = (
+        name.rsplit(".", 1)[-1].lower()
+        if "." in name else ""
+    )
 
     if ext not in ALLOWED:
         return jsonify(
-            error="Supported formats: PDF, DOCX, XLSX, CSV, TXT, PPTX and MD."
+            error=(
+                "Supported formats: PDF, DOCX, XLSX, "
+                "CSV, TXT, PPTX and MD."
+            )
         ), 400
 
     document_id = str(uuid.uuid4())
-    path = os.path.join(UPLOAD_DIR, document_id + "_" + name)
+
+    path = os.path.join(
+        UPLOAD_DIR,
+        document_id + "_" + name
+    )
 
     file.save(path)
 
@@ -393,21 +466,31 @@ def upload():
         content = extract(path, ext)
 
     except Exception as error:
-        if os.path.exists(path):
-            os.remove(path)
+        app.logger.exception(
+            "Document extraction failed"
+        )
 
-        app.logger.exception("Document extraction failed")
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
         return jsonify(
             error="Could not read this file: " + str(error)
         ), 400
 
     if not content or not content.strip():
-        if os.path.exists(path):
+
+        try:
             os.remove(path)
+        except OSError:
+            pass
 
         return jsonify(
-            error="No readable text found. Scanned PDFs may need OCR."
+            error=(
+                "No readable text found. "
+                "Scanned PDFs may require OCR."
+            )
         ), 400
 
     connection = db()
@@ -429,19 +512,21 @@ def upload():
     return jsonify(
         ok=True,
         name=name,
-        message="Document uploaded and indexed successfully."
+        id=document_id,
+        message="Document uploaded successfully."
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # LIST DOCUMENTS
-# --------------------------------------------------
+# ==================================================
 
 @app.get("/documents")
 def list_documents():
+
     connection = db()
 
-    documents = connection.execute("""
+    rows = connection.execute("""
         SELECT id, name, created
         FROM docs
         ORDER BY created DESC
@@ -449,18 +534,18 @@ def list_documents():
 
     connection.close()
 
-    return jsonify([
-        dict(document)
-        for document in documents
-    ])
+    return jsonify(
+        documents=[dict(row) for row in rows]
+    )
 
 
-# --------------------------------------------------
+# ==================================================
 # DELETE DOCUMENT
-# --------------------------------------------------
+# ==================================================
 
 @app.post("/delete/<docid>")
 def delete_doc(docid):
+
     connection = db()
 
     row = connection.execute(
@@ -469,11 +554,14 @@ def delete_doc(docid):
     ).fetchone()
 
     if row:
+
         try:
             if os.path.exists(row["path"]):
                 os.remove(row["path"])
         except OSError:
-            app.logger.exception("Could not remove uploaded file")
+            app.logger.exception(
+                "Could not delete document file"
+            )
 
         connection.execute(
             "DELETE FROM docs WHERE id=?",
@@ -487,12 +575,13 @@ def delete_doc(docid):
     return jsonify(ok=True)
 
 
-# --------------------------------------------------
-# AI CHAT AND DOCUMENT ANALYSIS
-# --------------------------------------------------
+# ==================================================
+# AI CHAT AND DOCUMENT INTELLIGENCE
+# ==================================================
 
 @app.post("/chat")
 def chat():
+
     data = request.get_json(silent=True) or {}
 
     question = (
@@ -502,79 +591,85 @@ def chat():
     ).strip()
 
     if not question:
-        return jsonify(error="Write a question first."), 400
-
-    if not os.environ.get("GEMINI_API_KEY"):
         return jsonify(
-            error="Gemini API key is not configured in Render."
-        ), 500
+            error="Write a question first."
+        ), 400
 
-    connection = db()
+    try:
 
-    documents = connection.execute("""
-        SELECT name, content, created
-        FROM docs
-        ORDER BY created DESC
-    """).fetchall()
+        connection = db()
 
-    connection.close()
+        documents = connection.execute("""
+            SELECT name, content, created
+            FROM docs
+            ORDER BY created DESC
+        """).fetchall()
 
-    context = retrieve_document_context(question, documents)
+        connection.close()
 
-    system = """
-You are GODSPEED, a professional AI document intelligence
-assistant for businesses and organisations.
+        context = retrieve_document_context(
+            question,
+            documents
+        )
+
+        system_instruction = """
+You are GODSPEED, a professional AI document
+intelligence assistant for businesses and organisations.
 
 Your responsibilities include:
-- Understanding and analysing uploaded documents.
-- Answering questions using evidence from documents.
-- Comparing multiple documents.
+
+- Understanding uploaded documents.
+- Answering questions using document evidence.
+- Comparing documents.
 - Extracting figures, names, dates and obligations.
-- Performing calculations and explaining them.
-- Drafting and improving professional documents.
-- Helping with legal, accounting and financial information.
+- Performing calculations.
+- Drafting professional documents.
+- Improving and editing business documents.
+- Analysing legal, accounting and financial information.
 
 IMPORTANT RULES:
 
 1. Answer the user's actual question directly.
-2. Do not give a long introduction when a short answer is enough.
-3. Do not ask the user to upload a document that is already available.
-4. Use the supplied document extracts whenever relevant.
-5. Identify the source document by its filename.
-6. Never invent figures, dates, names, quotations or facts.
-7. If the answer is not present in the supplied extracts, say so clearly.
-8. Distinguish facts from assumptions and recommendations.
-9. Show calculations when the user asks for totals or financial analysis.
-10. Use clear, professional language.
-11. For legal, accounting and financial matters, explain that
-    important decisions may require qualified professional review.
-12. If the user simply greets you, respond naturally and briefly.
-13. Do not describe your features unless the user asks.
-14. When multiple documents are relevant, compare their evidence
-    and identify each source.
+2. Keep greetings and simple questions brief.
+3. Do not give unnecessary introductions.
+4. Do not ask for documents that are already uploaded.
+5. Use the supplied document evidence whenever relevant.
+6. Identify the filename used as a source.
+7. Never invent figures, dates, names or facts.
+8. If evidence is insufficient, say so honestly.
+9. Distinguish facts from assumptions.
+10. Show calculations when useful.
+11. Use clear professional language.
+12. For important legal, financial or accounting decisions,
+    explain when professional review is appropriate.
+13. Never claim to have read information that was not supplied.
+14. Do not describe your features unless asked.
 """
 
-    if context:
-        prompt = f"""
+        prompt = question
+
+        if context:
+            prompt = f"""
 USER QUESTION:
 {question}
 
 UPLOADED DOCUMENT EVIDENCE:
 {context}
 
-Answer the user's question using the evidence above.
-Mention the source filename in your answer.
-If the evidence does not contain the answer, say that clearly.
+Answer the question using the supplied evidence.
+Identify the source filename.
+If the evidence does not contain the answer,
+say so instead of guessing.
 """
-    else:
-        prompt = question
 
-    try:
         answer = ask_ai(
             prompt,
-            system_instruction=system,
-            temperature=0.2
+            system_instruction,
+            temperature=0.25
         )
+
+        if not answer.strip():
+            answer = "I couldn't produce a response. Please try again."
 
         return jsonify(
             reply=answer,
@@ -584,103 +679,108 @@ If the evidence does not contain the answer, say that clearly.
         )
 
     except Exception as error:
-        app.logger.exception("Gemini request failed")
+
+        app.logger.exception(
+            "Gemini chat request failed"
+        )
 
         return jsonify(
             error="AI request failed: " + str(error)
         ), 500
 
 
-# --------------------------------------------------
-# EDIT A WORD DOCUMENT
-# --------------------------------------------------
+# ==================================================
+# EDIT WORD DOCUMENT
+# ==================================================
 
 @app.post("/edit-document/<docid>")
 def edit_document(docid):
+
     data = request.get_json(silent=True) or {}
 
-    instruction = (
-        data.get("instruction")
+    instructions = (
+        data.get("instructions")
+        or data.get("instruction")
         or data.get("prompt")
         or data.get("message")
         or ""
     ).strip()
 
-    if not instruction:
+    if not instructions:
         return jsonify(
-            error="Please describe the changes you want."
+            error="Describe the changes you want."
         ), 400
 
     connection = db()
 
     source = connection.execute(
-        "SELECT * FROM docs WHERE id=?",
+        """
+        SELECT id, name, path, content
+        FROM docs
+        WHERE id=?
+        """,
         (docid,)
     ).fetchone()
 
     connection.close()
 
     if not source:
-        return jsonify(error="Document not found."), 404
-
-    extension = source["name"].rsplit(".", 1)[-1].lower()
-
-    if extension != "docx":
         return jsonify(
-            error="Editing is currently supported for Word DOCX documents."
+            error="That document could not be found."
+        ), 404
+
+    if not source["name"].lower().endswith(".docx"):
+        return jsonify(
+            error=(
+                "Editing currently supports Word DOCX files. "
+                "Other file types can still be analysed."
+            )
         ), 400
 
     try:
+
         from docx import Document
 
         original = Document(source["path"])
 
-        original_paragraphs = [
+        parts = [
             paragraph.text
             for paragraph in original.paragraphs
         ]
 
-        original_tables = []
-
         for table in original.tables:
             for row in table.rows:
-                original_tables.append(
-                    " | ".join(cell.text for cell in row.cells)
+                parts.append(
+                    " | ".join(
+                        cell.text for cell in row.cells
+                    )
                 )
 
-        original_text = "\n".join(
-            original_paragraphs + original_tables
-        )
+        original_text = "\n".join(parts)
 
-        if not original_text.strip():
-            return jsonify(
-                error="This Word document contains no readable text."
-            ), 400
+        prompt = f"""
+You are GODSPEED, an expert professional document editor.
 
-        edit_prompt = f"""
-You are GODSPEED, a professional document editor.
+USER INSTRUCTIONS:
+{instructions}
 
-The user wants the following changes:
+ORIGINAL DOCUMENT:
+{original_text[:30000]}
 
-{instruction}
+Return the complete revised document text.
 
-Here is the existing document:
-
-{original_text}
-
-Return the complete revised document, not an explanation
-of the changes.
-
-Preserve important facts, names, dates, figures and meaning.
+Preserve important facts, names, dates and figures.
 Do not invent information.
-Use professional formatting with clear headings where appropriate.
+Use professional headings and paragraphs.
+Return only the revised document.
 """
 
         revised_text = ask_ai(
-            edit_prompt,
-            system_instruction=(
-                "You are an expert professional editor. "
-                "Return only the complete revised document text."
+            prompt,
+            (
+                "You are a professional editor. "
+                "Return the complete revised document text only. "
+                "Do not invent facts."
             ),
             temperature=0.2
         )
@@ -690,45 +790,57 @@ Use professional formatting with clear headings where appropriate.
                 error="The AI did not return an edited document."
             ), 500
 
-        edited = Document()
+        revised = Document()
 
         for line in revised_text.splitlines():
-            cleaned = line.strip()
 
-            if not cleaned:
-                continue
+            line = line.rstrip()
 
-            if cleaned.startswith("# "):
-                edited.add_heading(cleaned[2:], level=1)
+            if not line:
+                revised.add_paragraph("")
 
-            elif cleaned.startswith("## "):
-                edited.add_heading(cleaned[3:], level=2)
+            elif line.startswith("# "):
+                revised.add_heading(line[2:], level=1)
 
-            elif cleaned.startswith("### "):
-                edited.add_heading(cleaned[4:], level=3)
+            elif line.startswith("## "):
+                revised.add_heading(line[3:], level=2)
 
-            elif cleaned.startswith("- ") or cleaned.startswith("* "):
-                edited.add_paragraph(
-                    cleaned[2:],
+            elif line.startswith("### "):
+                revised.add_heading(line[4:], level=3)
+
+            elif line.startswith("- ") or line.startswith("* "):
+                revised.add_paragraph(
+                    line[2:],
                     style="List Bullet"
                 )
 
+            elif len(line) < 100 and (
+                line.isupper() or line.endswith(":")
+            ):
+                revised.add_heading(
+                    line.rstrip(":"),
+                    level=2
+                )
+
             else:
-                edited.add_paragraph(cleaned)
+                revised.add_paragraph(line)
 
         edit_id = str(uuid.uuid4())
 
-        filename = (
-            "GODSPEED_Edited_" +
-            secure_filename(source["name"])
+        base = os.path.splitext(
+            source["name"]
+        )[0]
+
+        output_name = secure_filename(
+            base + "_GODSPEED_edited.docx"
         )
 
         output_path = os.path.join(
             EDIT_DIR,
-            edit_id + "_" + filename
+            edit_id + "_" + output_name
         )
 
-        edited.save(output_path)
+        revised.save(output_path)
 
         connection = db()
 
@@ -741,9 +853,9 @@ Use professional formatting with clear headings where appropriate.
             (
                 edit_id,
                 docid,
-                filename,
+                output_name,
                 output_path,
-                revised_text[:5000],
+                revised_text[:12000],
                 datetime.utcnow().isoformat()
             )
         )
@@ -753,42 +865,19 @@ Use professional formatting with clear headings where appropriate.
 
         return jsonify(
             ok=True,
+            edit_id=edit_id,
             id=edit_id,
-            name=filename,
-            preview=revised_text[:5000],
+            name=output_name,
+            preview=revised_text[:12000],
             download_url=f"/download-edited/{edit_id}"
         )
 
     except Exception as error:
-        app.logger.exception("Document editing failed")
+
+        app.logger.exception(
+            "Document editing failed"
+        )
 
         return jsonify(
-            error="Could not edit document: " + str(error)
-        ), 500
-
-
-# --------------------------------------------------
-# DOWNLOAD EDITED DOCUMENT
-# --------------------------------------------------
-
-@app.get("/download-edited/<editid>")
-def download_edited(editid):
-    connection = db()
-
-    document = connection.execute(
-        "SELECT * FROM edited_docs WHERE id=?",
-        (editid,)
-    ).fetchone()
-
-    connection.close()
-
-    if not document:
-        return jsonify(error="Edited document not found."), 404
-
-    if not os.path.exists(document["path"]):
-        return jsonify(error="The edited file is no longer available."), 404
-
-    return send_file(
-        document["path"],
-        as_attachment=True,
-   
+            error="Could not edit this document: " + str(error)
+        
