@@ -1,7 +1,8 @@
 
-/* =========================================
-   GODSPEED — Dashboard functionality
-   ========================================= */
+/* ==========================================
+   GODSPEED — INTELLIGENCE ROOM
+   Dashboard + cinematic chat transition
+   ========================================== */
 
 const API = {
   chat: "/chat",
@@ -9,10 +10,11 @@ const API = {
   export: "/export"
 };
 
-let currentProject = null;
-let currentProjectRow = null;
 let isSending = false;
 let recognition = null;
+let currentProject = null;
+let currentProjectRow = null;
+let chatStarted = false;
 
 /* ---------- HELPERS ---------- */
 
@@ -43,93 +45,131 @@ async function readResponse(response) {
   return data;
 }
 
-/* ---------- NAVIGATION DRAWER ---------- */
+/* ---------- CHATROOM TRANSITION ---------- */
 
-function toggleDrawer() {
-  const drawer = $("navigationDrawer");
-  const backdrop = $("drawerBackdrop");
+function enterChatroom() {
+  if (chatStarted) return;
 
-  if (!drawer || !backdrop) return;
+  chatStarted = true;
 
-  const opening = !drawer.classList.contains("open");
+  const app = document.querySelector(".app-shell");
+  if (!app) return;
 
-  drawer.classList.toggle("open", opening);
-  backdrop.classList.toggle("open", opening);
+  app.classList.add("chat-mode");
+
+  // Add a return button.
+  if (!$("chatBackButton")) {
+    const back = document.createElement("button");
+    back.id = "chatBackButton";
+    back.className = "chat-back-button";
+    back.type = "button";
+    back.textContent = "←";
+    back.setAttribute("aria-label", "Return to dashboard");
+    back.addEventListener("click", returnToDashboard);
+    document.body.appendChild(back);
+  }
+
+  setTimeout(() => {
+    $("prompt")?.focus();
+  }, 750);
 }
 
-function closeDrawer() {
-  $("navigationDrawer")?.classList.remove("open");
-  $("drawerBackdrop")?.classList.remove("open");
-}
+function returnToDashboard() {
+  const app = document.querySelector(".app-shell");
+  if (!app) return;
 
-function goHome() {
+  app.classList.remove("chat-mode");
+  chatStarted = false;
+
   closeDrawer();
+  hideProjectMenu();
   closeAllPanels();
-
-  const messages = $("messages");
-  if (messages) messages.innerHTML = "";
-
-  const prompt = $("prompt");
-  if (prompt) prompt.value = "";
-
-  showToast("GODSPEED dashboard");
 }
 
-function openLibrary() {
-  closeDrawer();
-  showToast("Upload documents to build your knowledge library.");
-  $("file")?.click();
+/* ---------- CHAT DISPLAY ---------- */
+
+function addMessage(text, sender) {
+  const container = $("messages");
+  if (!container) return null;
+
+  const message = document.createElement("div");
+  message.className = "message " + sender;
+  message.textContent = text;
+
+  container.appendChild(message);
+  container.scrollTop = container.scrollHeight;
+
+  return message;
 }
 
-function openDocuments() {
-  openLibrary();
-}
+/* ---------- SEND MESSAGE ---------- */
 
-function openSettings() {
-  closeDrawer();
-  openProfile();
-}
+async function sendMessage() {
+  if (isSending) return;
 
-/* ---------- ACCOUNT PANEL ---------- */
+  const input = $("prompt");
+  const button = $("send");
 
-function openProfile() {
-  $("profilePanel")?.classList.add("open");
-}
+  if (!input) return;
 
-function closeProfile(event) {
-  if (
-    !event ||
-    event.target === $("profilePanel") ||
-    event.target.closest(".modal-close")
-  ) {
-    $("profilePanel")?.classList.remove("open");
+  const question = input.value.trim();
+
+  if (!question) {
+    showToast("Type a message first.");
+    return;
   }
-}
 
-/* ---------- KNOWLEDGE / BRAIN ---------- */
+  // Open the chatroom before sending.
+  enterChatroom();
 
-function openBrain() {
-  $("brainPanel")?.classList.add("open");
-}
+  isSending = true;
 
-function closeBrain(event) {
-  if (
-    !event ||
-    event.target === $("brainPanel") ||
-    event.target.closest(".modal-close")
-  ) {
-    $("brainPanel")?.classList.remove("open");
+  addMessage(question, "user");
+  input.value = "";
+
+  if (button) {
+    button.disabled = true;
+    button.style.opacity = ".5";
   }
-}
 
-/* ---------- MODAL CLOSING ---------- */
+  const loading = addMessage("GODSPEED is thinking...", "assistant");
 
-function closeAllPanels() {
-  document.querySelectorAll(".modal-backdrop.open").forEach(panel => {
-    panel.classList.remove("open");
-  });
+  try {
+    const response = await fetch(API.chat, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: question
+      })
+    });
 
-  $("projectContextMenu")?.classList.remove("open");
+    const data = await readResponse(response);
+
+    loading.textContent =
+      data.reply || "I couldn't generate a response.";
+
+  } catch (error) {
+    loading.textContent = "Something went wrong: " + error.message;
+    loading.classList.add("error");
+    showToast("GODSPEED couldn't complete that request.");
+
+  } finally {
+    isSending = false;
+
+    if (button) {
+      button.disabled = false;
+      button.style.opacity = "1";
+    }
+
+    input.focus();
+
+    const container = $("messages");
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }
 }
 
 /* ---------- FILE UPLOAD ---------- */
@@ -152,119 +192,17 @@ async function uploadFiles(fileList) {
       });
 
       const data = await readResponse(response);
+      showToast(data.name + " uploaded.");
 
-      showToast(data.name + " uploaded successfully.");
     } catch (error) {
       showToast("Upload failed: " + error.message);
     }
   }
 
-  const input = $("file");
-  if (input) input.value = "";
+  const fileInput = $("file");
+  if (fileInput) fileInput.value = "";
 
-  // Refresh the server-rendered document data.
   window.location.reload();
-}
-
-/* ---------- CHAT DISPLAY ---------- */
-
-function addMessage(text, sender) {
-  const container = $("messages");
-  if (!container) return null;
-
-  const message = document.createElement("div");
-  message.className = "message " + sender;
-  message.textContent = text;
-
-  container.appendChild(message);
-  container.scrollTop = container.scrollHeight;
-
-  return message;
-}
-
-/* ---------- AI CHAT ---------- */
-
-async function sendMessage() {
-  if (isSending) return;
-
-  const input = $("prompt");
-  const sendButton = $("send");
-
-  if (!input) return;
-
-  const message = input.value.trim();
-
-  if (!message) {
-    showToast("Type a message first.");
-    return;
-  }
-
-  isSending = true;
-
-  addMessage(message, "user");
-  input.value = "";
-
-  if (sendButton) {
-    sendButton.disabled = true;
-    sendButton.style.opacity = "0.5";
-  }
-
-  const loading = addMessage("GODSPEED is thinking...", "assistant");
-
-  try {
-    const response = await fetch(API.chat, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        message: message
-      })
-    });
-
-    const data = await readResponse(response);
-
-    if (loading) {
-      loading.textContent = data.reply || "I couldn't generate a response.";
-    } else {
-      addMessage(data.reply || "I couldn't generate a response.", "assistant");
-    }
-
-  } catch (error) {
-    if (loading) {
-      loading.textContent = "Error: " + error.message;
-      loading.classList.add("error");
-    } else {
-      addMessage("Error: " + error.message, "error");
-    }
-
-    showToast("Message could not be sent.");
-
-  } finally {
-    isSending = false;
-
-    if (sendButton) {
-      sendButton.disabled = false;
-      sendButton.style.opacity = "1";
-    }
-
-    input.focus();
-
-    const container = $("messages");
-    if (container) {
-      container.scrollTop = container.scrollHeight;
-    }
-  }
-}
-
-/* ---------- SUGGESTED PROMPTS ---------- */
-
-function suggest(message) {
-  const input = $("prompt");
-  if (!input) return;
-
-  input.value = message;
-  sendMessage();
 }
 
 /* ---------- VOICE INPUT ---------- */
@@ -275,8 +213,7 @@ function startVoice() {
     window.webkitSpeechRecognition;
 
   if (!SpeechRecognition) {
-    $("voicePanel")?.classList.add("open");
-    showToast("Voice input is not supported by this browser.");
+    showToast("Voice input isn't supported in this browser.");
     return;
   }
 
@@ -291,7 +228,7 @@ function startVoice() {
   recognition.continuous = false;
   recognition.interimResults = true;
 
-  showToast("Listening... Speak now.");
+  showToast("Listening...");
 
   recognition.onresult = event => {
     let transcript = "";
@@ -305,7 +242,7 @@ function startVoice() {
   };
 
   recognition.onerror = event => {
-    showToast("Voice input error: " + event.error);
+    showToast("Voice error: " + event.error);
   };
 
   recognition.onend = () => {
@@ -315,6 +252,85 @@ function startVoice() {
 
   recognition.start();
 }
+
+/* ---------- NAVIGATION ---------- */
+
+function toggleDrawer() {
+  const drawer = $("navigationDrawer");
+  const backdrop = $("drawerBackdrop");
+
+  if (!drawer || !backdrop) return;
+
+  const opening = !drawer.classList.contains("open");
+
+  drawer.classList.toggle("open", opening);
+  backdrop.classList.toggle("open", opening);
+}
+
+function closeDrawer() {
+  $("navigationDrawer")?.classList.remove("open");
+  $("drawerBackdrop")?.classList.remove("open");
+}
+
+function goHome() {
+  returnToDashboard();
+
+  const messages = $("messages");
+  if (messages) messages.innerHTML = "";
+
+  const input = $("prompt");
+  if (input) input.value = "";
+
+  showToast("Dashboard");
+}
+
+function openLibrary() {
+  closeDrawer();
+  $("file")?.click();
+}
+
+function openDocuments() {
+  openLibrary();
+}
+
+function openSettings() {
+  closeDrawer();
+  openProfile();
+}
+
+/* ---------- PROFILE ---------- */
+
+function openProfile() {
+  $("profilePanel")?.classList.add("open");
+}
+
+function closeProfile(event) {
+  if (
+    !event ||
+    event.target === $("profilePanel") ||
+    event.target.closest(".modal-close")
+  ) {
+    $("profilePanel")?.classList.remove("open");
+  }
+}
+
+/* ---------- KNOWLEDGE PANEL ---------- */
+
+function openBrain() {
+  $("brainPanel")?.classList.add("open");
+}
+
+function closeBrain(event) {
+  if (
+    !event ||
+    event.target === $("brainPanel") ||
+    event.target.closest(".modal-close")
+  ) {
+    $("brainPanel")?.classList.remove("open");
+  }
+}
+
+/* ---------- VOICE PANEL ---------- */
 
 function closeVoice(event) {
   if (
@@ -331,7 +347,7 @@ function closeVoice(event) {
   }
 }
 
-/* ---------- PROJECT MENUS ---------- */
+/* ---------- PROJECT MENU ---------- */
 
 function showProjectMenu(event, projectName) {
   event.stopPropagation();
@@ -361,34 +377,28 @@ function hideProjectMenu() {
   $("projectContextMenu")?.classList.remove("open");
 }
 
-function getProjectTitleElement() {
-  if (!currentProjectRow) return null;
-
-  return currentProjectRow.querySelector(
-    ".project-info strong, strong"
-  );
-}
-
 function renameProject() {
   hideProjectMenu();
 
-  const title = getProjectTitleElement();
+  if (!currentProjectRow) return;
+
+  const title = currentProjectRow.querySelector("strong");
   if (!title) return;
 
-  const newName = prompt("Enter the new project name:", title.textContent);
+  const newName = prompt("New project name:", title.textContent);
 
   if (!newName || !newName.trim()) return;
 
   title.textContent = newName.trim();
   currentProject = newName.trim();
 
-  showToast("Project renamed on this dashboard.");
+  showToast("Name changed on this dashboard.");
 }
 
 async function shareProject() {
   hideProjectMenu();
 
-  const shareData = {
+  const details = {
     title: currentProject || "GODSPEED Project",
     text: "Take a look at my GODSPEED project.",
     url: window.location.href
@@ -396,19 +406,18 @@ async function shareProject() {
 
   try {
     if (navigator.share) {
-      await navigator.share(shareData);
+      await navigator.share(details);
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(
-        shareData.title + "\n" + shareData.url
+        details.title + "\n" + details.url
       );
-
-      showToast("Project link copied.");
+      showToast("Link copied.");
     } else {
-      showToast("Sharing is unavailable in this browser.");
+      showToast("Sharing unavailable.");
     }
   } catch (error) {
     if (error.name !== "AbortError") {
-      showToast("Unable to share this project.");
+      showToast("Unable to share.");
     }
   }
 }
@@ -426,14 +435,12 @@ async function downloadProject() {
       },
       body: JSON.stringify({
         title: title,
-        content: "GODSPEED project: " + title +
-          "\n\nThis is a dashboard project placeholder."
+        content: "GODSPEED project: " + title
       })
     });
 
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || "Download failed.");
+      throw new Error("Document export failed.");
     }
 
     const blob = await response.blob();
@@ -441,7 +448,7 @@ async function downloadProject() {
 
     const link = document.createElement("a");
     link.href = url;
-    link.download = title.replace(/[^\w\- ]/g, "") + ".docx";
+    link.download = title + ".docx";
 
     document.body.appendChild(link);
     link.click();
@@ -461,20 +468,34 @@ function deleteProject() {
 
   if (!currentProjectRow) return;
 
-  const confirmed = confirm(
-    'Remove "' + currentProject + '" from this dashboard?'
-  );
-
-  if (!confirmed) return;
+  if (!confirm("Remove this project from the dashboard?")) return;
 
   currentProjectRow.remove();
   currentProjectRow = null;
   currentProject = null;
 
-  showToast("Project removed from this dashboard.");
+  showToast("Removed from dashboard.");
 }
 
-/* ---------- KEYBOARD AND CLICK HANDLING ---------- */
+/* ---------- CLOSE PANELS ---------- */
+
+function closeAllPanels() {
+  document.querySelectorAll(".modal-backdrop.open").forEach(panel => {
+    panel.classList.remove("open");
+  });
+}
+
+/* ---------- SUGGESTIONS ---------- */
+
+function suggest(message) {
+  const input = $("prompt");
+  if (!input) return;
+
+  input.value = message;
+  sendMessage();
+}
+
+/* ---------- KEYBOARD ---------- */
 
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
@@ -493,6 +514,8 @@ document.addEventListener("keydown", event => {
   }
 });
 
+/* ---------- CLICK OUTSIDE MENU ---------- */
+
 document.addEventListener("click", event => {
   const menu = $("projectContextMenu");
 
@@ -508,13 +531,14 @@ document.addEventListener("click", event => {
 /* ---------- STARTUP ---------- */
 
 document.addEventListener("DOMContentLoaded", () => {
-  const input = $("prompt");
+  console.log("GODSPEED Intelligence Room initialized.");
 
-  if (input) {
-    input.addEventListener("input", () => {
-      input.style.height = "auto";
+  const form = $("chatForm");
+
+  if (form) {
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      sendMessage();
     });
   }
-
-  console.log("GODSPEED dashboard loaded.");
 });
