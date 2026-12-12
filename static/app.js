@@ -1,468 +1,671 @@
 
-/* =========================================
-   GODSPEED — COMPLETE CHATROOM CONTROLLER
-   ========================================= */
+document.addEventListener("DOMContentLoaded", () => {
+  const dashboard = document.querySelector(".dashboard-screen");
+  const chatScreen = document.getElementById("chatScreen");
+  const messages = document.getElementById("messages");
+  const chatForm = document.getElementById("chatForm");
+  const chatRoomForm = document.getElementById("chatRoomForm");
+  const dashboardPrompt = document.getElementById("prompt");
+  const chatPrompt = document.getElementById("chatPrompt");
+  const fileInput = document.getElementById("file");
+  const toast = document.getElementById("toast");
 
-const API = {
-  chat: "/chat",
-  upload: "/upload",
-  export: "/export"
-};
+  let selectedProject = null;
+  let isSending = false;
+  let recognition = null;
 
-let isSending = false;
-let recognition = null;
-let currentProject = null;
-let currentProjectRow = null;
+  // -------------------------
+  // GENERAL HELPERS
+  // -------------------------
 
-/* ---------- HELPERS ---------- */
-
-function $(id) {
-  return document.getElementById(id);
-}
-
-function showToast(message) {
-  const toast = $("toast");
-  if (!toast) return;
-
-  toast.textContent = message;
-  toast.classList.add("show");
-
-  clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => {
-    toast.classList.remove("show");
-  }, 2800);
-}
-
-async function readResponse(response) {
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(data.error || "Something went wrong.");
-  }
-
-  return data;
-}
-
-/* ---------- CHATROOM ---------- */
-
-function enterChatroom() {
-  const app = document.querySelector(".app-shell");
-  if (!app) return;
-
-  app.classList.add("chat-mode");
-
-  let back = $("chatBackButton");
-
-  if (!back) {
-    back = document.createElement("button");
-    back.id = "chatBackButton";
-    back.className = "chat-back-button";
-    back.type = "button";
-    back.textContent = "←";
-    back.setAttribute("aria-label", "Back to dashboard");
-    back.addEventListener("click", returnToDashboard);
-    document.body.appendChild(back);
-  }
-
-  setTimeout(() => $("prompt")?.focus(), 500);
-}
-
-function returnToDashboard() {
-  document.querySelector(".app-shell")?.classList.remove("chat-mode");
-  closeDrawer();
-  hideProjectMenu();
-  closeAllPanels();
-}
-
-function goHome() {
-  returnToDashboard();
-  showToast("Dashboard");
-}
-
-/* ---------- CHAT MESSAGES ---------- */
-
-function addMessage(text, sender) {
-  const container = $("messages");
-  if (!container) return null;
-
-  const message = document.createElement("div");
-  message.className = "message " + sender;
-  message.textContent = text;
-
-  container.appendChild(message);
-  container.scrollTop = container.scrollHeight;
-
-  return message;
-}
-
-async function sendMessage() {
-  if (isSending) return;
-
-  const input = $("prompt");
-  const button = $("send");
-
-  if (!input) return;
-
-  const question = input.value.trim();
-  if (!question) return;
-
-  // The room opens immediately when Send is tapped.
-  enterChatroom();
-
-  isSending = true;
-  addMessage(question, "user");
-  input.value = "";
-
-  if (button) button.disabled = true;
-
-  const loading = addMessage("GODSPEED is thinking...", "assistant");
-
-  try {
-    const response = await fetch(API.chat, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: question,
-        question: question
-      })
-    });
-
-    const data = await readResponse(response);
-
-    loading.textContent =
-      data.reply || data.response || data.answer ||
-      "I couldn't generate a response.";
-
-  } catch (error) {
-    loading.textContent = "Something went wrong: " + error.message;
-    loading.classList.add("error");
-    showToast("Message could not be sent.");
-
-  } finally {
-    isSending = false;
-    if (button) button.disabled = false;
-    input.focus();
-
-    const container = $("messages");
-    if (container) container.scrollTop = container.scrollHeight;
-  }
-}
-
-/* ---------- PROJECTS ---------- */
-
-function openProject(name) {
-  currentProject = name;
-  enterChatroom();
-
-  addMessage(
-    "You're now viewing " + name + ". What would you like GODSPEED to do with this project?",
-    "assistant"
-  );
-}
-
-function showProjectMenu(event, name) {
-  event.stopPropagation();
-
-  currentProject = name;
-  currentProjectRow = event.currentTarget.closest(".project-row");
-
-  const menu = $("projectContextMenu");
-  if (!menu) return;
-
-  const rect = event.currentTarget.getBoundingClientRect();
-
-  menu.style.top = Math.min(rect.bottom + 5, window.innerHeight - 190) + "px";
-  menu.style.left = Math.max(10, Math.min(rect.right - 150, window.innerWidth - 160)) + "px";
-  menu.classList.add("open");
-}
-
-function hideProjectMenu() {
-  $("projectContextMenu")?.classList.remove("open");
-}
-
-function renameProject() {
-  hideProjectMenu();
-
-  if (!currentProjectRow) return;
-
-  const title = currentProjectRow.querySelector("strong");
-  if (!title) return;
-
-  const name = prompt("Enter the new project name:", title.textContent);
-
-  if (name && name.trim()) {
-    title.textContent = name.trim();
-    currentProject = name.trim();
-    showToast("Project name changed on this dashboard.");
-  }
-}
-
-async function shareProject() {
-  hideProjectMenu();
-
-  const details = {
-    title: currentProject || "GODSPEED Project",
-    text: "Take a look at my GODSPEED project.",
-    url: window.location.href
-  };
-
-  try {
-    if (navigator.share) {
-      await navigator.share(details);
-    } else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(details.title + "\n" + details.url);
-      showToast("Link copied.");
-    } else {
-      showToast("Sharing unavailable.");
+  function showToast(message) {
+    if (!toast) {
+      alert(message);
+      return;
     }
-  } catch (error) {
-    if (error.name !== "AbortError") showToast("Unable to share.");
+
+    toast.textContent = message;
+    toast.classList.add("show");
+
+    clearTimeout(showToast.timer);
+
+    showToast.timer = setTimeout(() => {
+      toast.classList.remove("show");
+    }, 3000);
   }
-}
 
-async function downloadProject() {
-  hideProjectMenu();
+  function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+  }
 
-  try {
-    const response = await fetch(API.export, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: currentProject || "GODSPEED Project",
-        content: "GODSPEED project: " + (currentProject || "Untitled")
-      })
+  function scrollMessages() {
+    if (messages) {
+      messages.scrollTop = messages.scrollHeight;
+    }
+  }
+
+  function addMessage(content, type = "assistant") {
+    if (!messages) return null;
+
+    const message = document.createElement("div");
+    message.className = `message ${type}`;
+    message.textContent = content;
+
+    messages.appendChild(message);
+    scrollMessages();
+
+    return message;
+  }
+
+  function showLoading() {
+    if (!messages) return null;
+
+    const loading = document.createElement("div");
+    loading.className = "typing-indicator";
+    loading.textContent = "GODSPEED is thinking...";
+
+    messages.appendChild(loading);
+    scrollMessages();
+
+    return loading;
+  }
+
+  // -------------------------
+  // DASHBOARD / CHATROOM
+  // -------------------------
+
+  function switchToChat() {
+    if (dashboard) {
+      dashboard.style.opacity = "0";
+      dashboard.style.transform = "scale(.97)";
+      dashboard.style.pointerEvents = "none";
+    }
+
+    if (chatScreen) {
+      chatScreen.classList.add("active");
+      chatScreen.setAttribute("aria-hidden", "false");
+    }
+
+    document.body.style.overflow = "hidden";
+
+    setTimeout(() => {
+      if (chatPrompt) chatPrompt.focus();
+    }, 350);
+  }
+
+  function returnToDashboard() {
+    if (chatScreen) {
+      chatScreen.classList.remove("active");
+      chatScreen.setAttribute("aria-hidden", "true");
+    }
+
+    if (dashboard) {
+      dashboard.style.opacity = "1";
+      dashboard.style.transform = "scale(1)";
+      dashboard.style.pointerEvents = "auto";
+    }
+
+    document.body.style.overflow = "";
+  }
+
+  window.goHome = returnToDashboard;
+  window.returnToDashboard = returnToDashboard;
+
+  // -------------------------
+  // AI CHAT
+  // -------------------------
+
+  async function sendMessage(text, sourceInput) {
+    const prompt = String(text || "").trim();
+
+    if (!prompt || isSending) return;
+
+    switchToChat();
+
+    addMessage(prompt, "user");
+
+    if (dashboardPrompt) {
+      dashboardPrompt.value = "";
+    }
+
+    const loading = showLoading();
+
+    isSending = true;
+
+    const sendButtons = document.querySelectorAll(
+      "#send, #chatRoomForm button[type='submit']"
+    );
+
+    sendButtons.forEach(button => {
+      button.disabled = true;
+      button.style.opacity = ".5";
     });
-
-    if (!response.ok) throw new Error("Export failed.");
-
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = (currentProject || "GODSPEED Project") + ".docx";
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-
-    showToast("Document downloaded.");
-
-  } catch (error) {
-    showToast(error.message);
-  }
-}
-
-function deleteProject() {
-  hideProjectMenu();
-
-  if (!currentProjectRow) return;
-  if (!confirm("Remove this project from the dashboard?")) return;
-
-  currentProjectRow.remove();
-  currentProjectRow = null;
-  currentProject = null;
-
-  showToast("Removed from this dashboard.");
-}
-
-/* ---------- UPLOAD ---------- */
-
-async function uploadFiles(fileList) {
-  const files = Array.from(fileList || []);
-  if (!files.length) return;
-
-  for (const file of files) {
-    showToast("Uploading " + file.name + "...");
-
-    const formData = new FormData();
-    formData.append("file", file);
 
     try {
-      const response = await fetch(API.upload, {
+      const response = await fetch("/chat", {
         method: "POST",
-        body: formData
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message: prompt,
+          question: prompt
+        })
       });
 
-      const data = await readResponse(response);
-      showToast(data.name || file.name + " uploaded.");
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || data.message || "The server could not process your request."
+        );
+      }
+
+      const reply =
+        data.reply ||
+        data.response ||
+        data.answer ||
+        data.result ||
+        "I received your request, but no response was returned.";
+
+      if (loading) loading.remove();
+
+      addMessage(reply, "assistant");
+
+      if (sourceInput) {
+        sourceInput.value = "";
+      }
+
+      if (chatPrompt) {
+        chatPrompt.value = "";
+      }
+
+      if (dashboardPrompt) {
+        dashboardPrompt.value = "";
+      }
 
     } catch (error) {
-      showToast("Upload failed: " + error.message);
+      if (loading) loading.remove();
+
+      addMessage(
+        "I couldn't complete that request. " +
+        error.message +
+        " Please try again.",
+        "error"
+      );
+
+      if (sourceInput && !sourceInput.value) {
+        sourceInput.value = prompt;
+      }
+
+      showToast("Message failed. Please try again.");
+
+    } finally {
+      isSending = false;
+
+      sendButtons.forEach(button => {
+        button.disabled = false;
+        button.style.opacity = "1";
+      });
+
+      scrollMessages();
     }
   }
 
-  const picker = $("file");
-  if (picker) picker.value = "";
-
-  window.location.reload();
-}
-
-/* ---------- VOICE ---------- */
-
-function startVoice() {
-  const SpeechRecognition =
-    window.SpeechRecognition ||
-    window.webkitSpeechRecognition;
-
-  if (!SpeechRecognition) {
-    showToast("Voice input isn't supported in this browser.");
-    return;
-  }
-
-  if (recognition) {
-    recognition.stop();
-    recognition = null;
-    return;
-  }
-
-  enterChatroom();
-
-  recognition = new SpeechRecognition();
-  recognition.lang = "en-US";
-  recognition.continuous = false;
-  recognition.interimResults = true;
-
-  showToast("Listening...");
-
-  recognition.onresult = event => {
-    let transcript = "";
-
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      transcript += event.results[i][0].transcript;
-    }
-
-    if ($("prompt")) $("prompt").value = transcript;
-  };
-
-  recognition.onerror = event => {
-    showToast("Voice error: " + event.error);
-  };
-
-  recognition.onend = () => {
-    recognition = null;
-    showToast("Voice input finished.");
-  };
-
-  recognition.start();
-}
-
-/* ---------- KNOWLEDGE ---------- */
-
-function openBrain() {
-  $("brainPanel")?.classList.add("open");
-}
-
-function closeBrain(event) {
-  if (
-    !event ||
-    event.target === $("brainPanel") ||
-    event.target.closest(".modal-close")
-  ) {
-    $("brainPanel")?.classList.remove("open");
-  }
-}
-
-/* ---------- DRAWER ---------- */
-
-function toggleDrawer() {
-  $("navigationDrawer")?.classList.toggle("open");
-  $("drawerBackdrop")?.classList.toggle("open");
-}
-
-function closeDrawer() {
-  $("navigationDrawer")?.classList.remove("open");
-  $("drawerBackdrop")?.classList.remove("open");
-}
-
-function openLibrary() {
-  closeDrawer();
-  $("file")?.click();
-}
-
-function openDocuments() {
-  openLibrary();
-}
-
-function openSettings() {
-  closeDrawer();
-  openProfile();
-}
-
-/* ---------- PROFILE ---------- */
-
-function openProfile() {
-  $("profilePanel")?.classList.add("open");
-}
-
-function closeProfile(event) {
-  if (
-    !event ||
-    event.target === $("profilePanel") ||
-    event.target.closest(".modal-close")
-  ) {
-    $("profilePanel")?.classList.remove("open");
-  }
-}
-
-/* ---------- PANELS ---------- */
-
-function closeAllPanels() {
-  document.querySelectorAll(".modal-backdrop.open").forEach(panel => {
-    panel.classList.remove("open");
-  });
-}
-
-function suggest(message) {
-  if (!$("prompt")) return;
-  $("prompt").value = message;
-  sendMessage();
-}
-
-/* ---------- KEYBOARD AND CLICK EVENTS ---------- */
-
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    closeDrawer();
-    closeAllPanels();
-    hideProjectMenu();
-  }
-
-  if (
-    event.key === "Enter" &&
-    !event.shiftKey &&
-    document.activeElement === $("prompt")
-  ) {
-    event.preventDefault();
-    sendMessage();
-  }
-});
-
-document.addEventListener("click", event => {
-  const menu = $("projectContextMenu");
-
-  if (
-    menu &&
-    menu.classList.contains("open") &&
-    !menu.contains(event.target) &&
-    !event.target.closest(".project-menu-button")
-  ) {
-    hideProjectMenu();
-  }
-});
-
-/* ---------- FORM ---------- */
-
-document.addEventListener("DOMContentLoaded", () => {
-  const form = $("chatForm");
-
-  if (form) {
-    form.addEventListener("submit", event => {
+  if (chatForm) {
+    chatForm.addEventListener("submit", event => {
       event.preventDefault();
-      sendMessage();
+
+      if (!dashboardPrompt) return;
+
+      sendMessage(dashboardPrompt.value, dashboardPrompt);
     });
   }
 
-  console.log("GODSPEED Intelligence Room ready.");
+  if (chatRoomForm) {
+    chatRoomForm.addEventListener("submit", event => {
+      event.preventDefault();
+
+      if (!chatPrompt) return;
+
+      sendMessage(chatPrompt.value, chatPrompt);
+    });
+  }
+
+  // -------------------------
+  // FILE UPLOADS
+  // -------------------------
+
+  window.openUpload = function () {
+    if (!fileInput) {
+      showToast("File upload is unavailable.");
+      return;
+    }
+
+    fileInput.click();
+  };
+
+  if (fileInput) {
+    fileInput.addEventListener("change", async () => {
+      const files = Array.from(fileInput.files || []);
+
+      if (!files.length) return;
+
+      switchToChat();
+
+      const loading = showLoading();
+
+      let successful = 0;
+      const failed = [];
+
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        try {
+          const response = await fetch("/upload", {
+            method: "POST",
+            body: formData
+          });
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || data.message || "Upload failed.");
+          }
+
+          successful++;
+
+          addMessage(
+            `Document uploaded successfully: ${file.name}`,
+            "assistant"
+          );
+
+        } catch (error) {
+          failed.push(`${file.name}: ${error.message}`);
+        }
+      }
+
+      if (loading) loading.remove();
+
+      if (successful > 0) {
+        showToast(`${successful} document(s) uploaded successfully.`);
+      }
+
+      if (failed.length) {
+        addMessage(
+          "Some files could not be uploaded:\n" + failed.join("\n"),
+          "error"
+        );
+      }
+
+      fileInput.value = "";
+    });
+  }
+
+  // -------------------------
+  // VOICE INPUT
+  // -------------------------
+
+  window.startVoice = function () {
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      showToast("Voice input is not supported by this browser.");
+      return;
+    }
+
+    if (recognition) {
+      recognition.stop();
+      recognition = null;
+      return;
+    }
+
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      showToast("Listening... Speak now.");
+    };
+
+    recognition.onresult = event => {
+      const transcript = event.results[0][0].transcript;
+
+      switchToChat();
+
+      if (chatPrompt) {
+        chatPrompt.value = transcript;
+        chatPrompt.focus();
+      }
+
+      showToast("Voice captured. Tap send when ready.");
+    };
+
+    recognition.onerror = () => {
+      showToast("Voice input failed. Please try again.");
+    };
+
+    recognition.onend = () => {
+      recognition = null;
+    };
+
+    try {
+      recognition.start();
+    } catch (error) {
+      recognition = null;
+      showToast("Could not start voice input.");
+    }
+  };
+
+  // -------------------------
+  // BRAIN PANEL
+  // -------------------------
+
+  window.openBrain = function () {
+    const panel = document.getElementById("brainPanel");
+
+    if (panel) {
+      panel.classList.add("active");
+      panel.classList.add("open");
+    } else {
+      showToast("Brain panel is not available.");
+    }
+  };
+
+  window.closeBrain = function () {
+    const panel = document.getElementById("brainPanel");
+
+    if (panel) {
+      panel.classList.remove("active", "open");
+    }
+  };
+
+  // -------------------------
+  // DRAWER
+  // -------------------------
+
+  window.toggleDrawer = function () {
+    const drawer = document.getElementById("drawer");
+    const overlay = document.getElementById("drawerOverlay");
+
+    if (!drawer) return;
+
+    drawer.classList.toggle("open");
+
+    if (overlay) {
+      overlay.classList.toggle("active", drawer.classList.contains("open"));
+    }
+  };
+
+  window.closeDrawer = function () {
+    const drawer = document.getElementById("drawer");
+    const overlay = document.getElementById("drawerOverlay");
+
+    if (drawer) drawer.classList.remove("open");
+    if (overlay) overlay.classList.remove("active");
+  };
+
+  // -------------------------
+  // PROFILE
+  // -------------------------
+
+  window.openProfile = function () {
+    const panel = document.getElementById("profilePanel");
+
+    if (panel) {
+      panel.classList.add("active", "open");
+    }
+  };
+
+  window.closeProfile = function () {
+    const panel = document.getElementById("profilePanel");
+
+    if (panel) {
+      panel.classList.remove("active", "open");
+    }
+  };
+
+  // -------------------------
+  // NAVIGATION
+  // -------------------------
+
+  window.openLibrary = function () {
+    closeDrawer();
+    openUpload();
+  };
+
+  window.openSettings = function () {
+    closeDrawer();
+    openProfile();
+  };
+
+  // -------------------------
+  // PROJECTS
+  // -------------------------
+
+  window.showProjectMenu = function (event, name) {
+    if (event) event.stopPropagation();
+
+    selectedProject = name;
+
+    const menu = document.getElementById("projectMenu");
+
+    if (!menu) {
+      showToast("Project menu is unavailable.");
+      return;
+    }
+
+    menu.innerHTML = `
+      <button onclick="renameProject()">Rename</button>
+      <button onclick="shareProject()">Share</button>
+      <button onclick="downloadProject()">Download</button>
+      <button onclick="deleteProject()">Delete</button>
+    `;
+
+    menu.style.display = "block";
+
+    const x = event && event.clientX ? event.clientX : 100;
+    const y = event && event.clientY ? event.clientY : 150;
+
+    menu.style.left = `${Math.min(x, window.innerWidth - 185)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 190)}px`;
+  };
+
+  function closeProjectMenu() {
+    const menu = document.getElementById("projectMenu");
+
+    if (menu) {
+      menu.style.display = "none";
+    }
+  }
+
+  window.renameProject = function () {
+    if (!selectedProject) return;
+
+    const newName = prompt("Enter the new project name:", selectedProject);
+
+    if (!newName || !newName.trim()) return;
+
+    const row = Array.from(
+      document.querySelectorAll(".project-row, .project-item")
+    ).find(item => item.innerText.includes(selectedProject));
+
+    if (row) {
+      const title = row.querySelector(".project-name, .project-title");
+
+      if (title) title.textContent = newName.trim();
+    }
+
+    showToast("Project name updated on this screen.");
+    closeProjectMenu();
+  };
+
+  window.shareProject = async function () {
+    if (!selectedProject) return;
+
+    const shareData = {
+      title: selectedProject,
+      text: `GODSPEED project: ${selectedProject}`
+    };
+
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(
+          `${shareData.title}\n${shareData.text}`
+        );
+
+        showToast("Project details copied.");
+      } else {
+        showToast("Sharing is unavailable on this device.");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        showToast("Unable to share this project.");
+      }
+    }
+
+    closeProjectMenu();
+  };
+
+  window.downloadProject = async function () {
+    if (!selectedProject) return;
+
+    try {
+      const response = await fetch("/export", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          title: selectedProject,
+          content: `GODSPEED project: ${selectedProject}`
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error("Export failed.");
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = `${selectedProject.replace(/[^a-z0-9]/gi, "_")}.docx`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      showToast("Download started.");
+
+    } catch (error) {
+      showToast("Project download failed.");
+    }
+
+    closeProjectMenu();
+  };
+
+  window.deleteProject = function () {
+    if (!selectedProject) return;
+
+    const confirmed = confirm(
+      `Remove "${selectedProject}" from this dashboard?`
+    );
+
+    if (!confirmed) return;
+
+    const row = Array.from(
+      document.querySelectorAll(".project-row, .project-item")
+    ).find(item => item.innerText.includes(selectedProject));
+
+    if (row) row.remove();
+
+    showToast("Project removed from this screen.");
+    closeProjectMenu();
+  };
+
+  // -------------------------
+  // PROJECT OPENING
+  // -------------------------
+
+  document.querySelectorAll(".project-row, .project-item").forEach(row => {
+    row.addEventListener("click", event => {
+      if (event.target.closest(".project-menu, .project-more")) return;
+
+      const title = row.querySelector(".project-name, .project-title");
+
+      if (!title) return;
+
+      selectedProject = title.textContent.trim();
+
+      switchToChat();
+
+      addMessage(
+        `You're opening "${selectedProject}". What would you like to work on?`,
+        "assistant"
+      );
+    });
+  });
+
+  // -------------------------
+  // CLOSE MENUS ON OUTSIDE TAP
+  // -------------------------
+
+  document.addEventListener("click", event => {
+    const menu = document.getElementById("projectMenu");
+
+    if (
+      menu &&
+      !menu.contains(event.target) &&
+      !event.target.closest(".project-menu, .project-more")
+    ) {
+      closeProjectMenu();
+    }
+  });
+
+  // -------------------------
+  // KEYBOARD SUPPORT
+  // -------------------------
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      returnToDashboard();
+      closeDrawer();
+      closeProfile();
+      closeBrain();
+      closeProjectMenu();
+    }
+  });
+
+  // -------------------------
+  // INITIAL STATE
+  // -------------------------
+
+  if (chatScreen) {
+    chatScreen.classList.remove("active");
+    chatScreen.setAttribute("aria-hidden", "true");
+  }
+
+  if (dashboard) {
+    dashboard.style.opacity = "1";
+    dashboard.style.transform = "scale(1)";
+    dashboard.style.pointerEvents = "auto";
+  }
+
+  console.log("GODSPEED interface initialized.");
 });
