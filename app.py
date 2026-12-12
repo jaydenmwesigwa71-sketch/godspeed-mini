@@ -49,9 +49,7 @@ def extract(path, ext):
     if ext == "pdf":
         import pypdf
         reader = pypdf.PdfReader(path)
-        return "\n".join(
-            p.extract_text() or "" for p in reader.pages
-        )
+        return "\n".join(p.extract_text() or "" for p in reader.pages)
 
     if ext == "docx":
         from docx import Document
@@ -65,7 +63,6 @@ def extract(path, ext):
 
         for ws in wb.worksheets:
             out.append("SHEET: " + ws.title)
-
             for row in ws.iter_rows(values_only=True):
                 vals = [str(v) for v in row if v is not None]
                 if vals:
@@ -80,7 +77,6 @@ def extract(path, ext):
 
         for i, slide in enumerate(prs.slides, 1):
             out.append(f"SLIDE {i}")
-
             for shape in slide.shapes:
                 if hasattr(shape, "text") and shape.text:
                     out.append(shape.text)
@@ -92,10 +88,7 @@ def extract(path, ext):
 
 def chunks(text, size=3500):
     text = re.sub(r"\s+", " ", text).strip()
-    return [
-        text[i:i + size]
-        for i in range(0, len(text), size)
-    ] or [""]
+    return [text[i:i + size] for i in range(0, len(text), size)] or [""]
 
 
 @app.get("/")
@@ -105,7 +98,6 @@ def home():
         "SELECT id, name, created FROM docs ORDER BY created DESC"
     ).fetchall()
     c.close()
-
     return render_template("index.html", docs=docs)
 
 
@@ -133,23 +125,19 @@ def upload():
 
     try:
         content = extract(path, ext)
-    except Exception as e:
+    except Exception:
         os.remove(path)
-        return jsonify(error="Could not read this file: " + str(e)), 400
+        app.logger.exception("Document extraction failed")
+        return jsonify(error="Could not read this file. Check its format and try again."), 400
 
     if not content.strip():
+        os.remove(path)
         return jsonify(error="No readable text found in this file."), 400
 
     c = db()
     c.execute(
         "INSERT INTO docs VALUES(?,?,?,?,?)",
-        (
-            docid,
-            name,
-            path,
-            content,
-            datetime.utcnow().isoformat()
-        )
+        (docid, name, path, content, datetime.utcnow().isoformat())
     )
     c.commit()
     c.close()
@@ -161,8 +149,7 @@ def upload():
 def delete_doc(docid):
     c = db()
     row = c.execute(
-        "SELECT path FROM docs WHERE id=?",
-        (docid,)
+        "SELECT path FROM docs WHERE id=?", (docid,)
     ).fetchone()
 
     if row:
@@ -180,67 +167,133 @@ def delete_doc(docid):
 
 @app.post("/chat")
 def chat():
-    data = request.get_json(force=True)
-    question = (data.get("message") or "").strip()
+    data = request.get_json(force=True) or {}
+    question = (data.get("message") or data.get("question") or "").strip()
 
     if not question:
         return jsonify(error="Write a question first."), 400
 
     key = os.environ.get("GEMINI_API_KEY")
-
     if not key:
         return jsonify(
             error="Gemini API key not configured. Add GEMINI_API_KEY in Render Environment Variables."
         ), 400
 
-    c = db()
-    docs = c.execute(
-        "SELECT name, content FROM docs"
-    ).fetchall()
-    c.close()
-
-    # Find documents relevant to the user's question.
-    terms = [
-        w.lower()
-        for w in re.findall(r"\w{3,}", question)
-    ]
-
-    selected = []
-
-    for d in docs:
-        content = d["content"]
-        low = content.lower()
-        score = sum(low.count(t) for t in terms)
-
-        if score:
-            selected.append((score, d["name"], content))
-
-    selected.sort(reverse=True, key=lambda x: x[0])
+    # Retrieve documents only when the user asks about them.
+    document_intent = re.search(
+        r"\b(document|documents|file|files|upload|uploaded|"
+        r"report|reports|spreadsheet|contract|invoice|"
+        r"analyse|analyze|analysis|summari[sz]e|review|"
+        r"extract|compare|calculate|financial|accounting|"
+        r"legal|business plan|research|according to|"
+        r"based on|from my|in my|these records|"
+        r"my documents|my files)\b",
+        question,
+        re.IGNORECASE
+    )
 
     context = []
 
-    for _, name, content in selected[:5]:
-        context.append(
-            f"DOCUMENT: {name}\n{content[:10000]}"
-        )
+    if document_intent:
+        c = db()
+        docs = c.execute(
+            "SELECT name, content FROM docs ORDER BY created DESC"
+        ).fetchall()
+        c.close()
 
-    if not context and docs:
-        context = [
-            f"DOCUMENT: {d['name']}\n{d['content'][:2500]}"
+        terms = [
+            w.lower()
+            for w in re.findall(r"\w{3,}", question)
+        ]
+
+        scored = []
+
+        for d in docs:
+            content = d["content"] or ""
+            low = content.lower()
+            score = sum(low.count(term) for term in terms)
+
+            if score:
+                scored.append((score, d["name"], content))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+
+        chosen = scored[:5] if scored else [
+            (0, d["name"], d["content"] or "")
             for d in docs[:3]
         ]
 
-    system = (
-        "You are GODSPEED, an AI document intelligence assistant for businesses. "
-        "Analyse documents carefully, distinguish facts from assumptions, show calculations, "
-        "flag missing information, and never invent data. If documents are provided, ground "
-        "your answer in them and identify the source document. For legal, accounting or financial "
-        "matters, provide informational assistance and flag when qualified professional review is needed."
-    )
+        remaining = 30000
+
+        for _, name, content in chosen:
+            if remaining <= 0:
+                break
+
+            excerpt = content[:min(10000, remaining)]
+            context.append(f"DOCUMENT: {name}\n{excerpt}")
+            remaining -= len(excerpt)
+
+    system = """
+You are GODSPEED, an intelligent, capable and natural AI assistant.
+
+YOUR CONVERSATION STYLE:
+- Speak naturally, confidently and clearly.
+- Be friendly without being overly enthusiastic.
+- Answer the exact question the user asks.
+- Keep simple answers short.
+- Give detailed answers when the task genuinely requires detail.
+- Never give unsolicited introductions or welcome speeches.
+- Do not repeatedly explain who you are or list your capabilities.
+- Do not advertise yourself.
+- Avoid unnecessary headings and bullet points.
+- Do not repeat the user's question before answering.
+- Do not end every answer by asking how you can help.
+
+NORMAL CONVERSATION:
+For greetings, casual conversation, general knowledge and ordinary questions,
+respond like a thoughtful human assistant.
+For example, if the user says "Hello", simply greet them naturally.
+Do not ask them to upload documents unless they actually want document help.
+
+INTELLIGENCE AND REASONING:
+Think carefully before answering.
+Explain complicated matters in understandable language.
+Separate verified facts from assumptions.
+Admit uncertainty when information is insufficient.
+Never invent facts, sources, figures or events.
+
+DOCUMENT INTELLIGENCE:
+When relevant uploaded documents are supplied:
+- Read the available extracts carefully.
+- Base document-specific conclusions on the actual content.
+- Identify the source document for important findings.
+- Extract important figures, dates, names and clauses accurately.
+- Identify contradictions, risks, omissions and unusual patterns.
+- Explain calculations and show the figures used.
+- Never invent missing information.
+- State clearly when the available extracts do not contain the answer.
+
+PROFESSIONAL DOCUMENT CREATION:
+You can draft, rewrite, edit, improve and structure professional documents.
+When asked to create a document, produce the actual finished document content.
+Use appropriate professional formatting and clear language.
+Preserve the user's intended meaning when editing.
+Do not merely describe how the user could create the document.
+
+BUSINESS AND PROFESSIONAL ANALYSIS:
+Help with business planning, management, research, operations,
+financial analysis, accounting information and legal document review.
+Be careful with important financial and legal conclusions.
+Flag matters that need qualified professional review.
+
+YOUR OBJECTIVE:
+Be genuinely useful, intelligent, accurate and direct.
+Every response should feel relevant to the user's actual request.
+"""
 
     if context:
         system += (
-            "\n\nAVAILABLE DOCUMENT EXTRACTS:\n"
+            "\n\nRELEVANT UPLOADED DOCUMENT EXTRACTS:\n\n"
             + "\n\n---\n\n".join(context)
         )
 
@@ -257,22 +310,29 @@ def chat():
             contents=question,
             config=types.GenerateContentConfig(
                 system_instruction=system,
-                temperature=0.2
+                temperature=0.4
             )
         )
 
-        return jsonify(reply=response.text or "")
+        answer = (response.text or "").strip()
 
-    except Exception as e:
+        if not answer:
+            return jsonify(
+                error="GODSPEED could not generate a response. Please try again."
+            ), 500
+
+        return jsonify(reply=answer)
+
+    except Exception:
         app.logger.exception("Gemini request failed")
         return jsonify(
-            error="AI request failed: " + str(e)
+            error="GODSPEED encountered a problem processing your request. Please try again."
         ), 500
 
 
 @app.post("/export")
 def export_doc():
-    data = request.get_json(force=True)
+    data = request.get_json(force=True) or {}
     title = (data.get("title") or "GODSPEED Document").strip()
     body = (data.get("content") or "").strip()
 
@@ -305,4 +365,4 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=int(os.environ.get("PORT", 5000)),
         debug=False
-)
+    )
