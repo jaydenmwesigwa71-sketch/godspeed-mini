@@ -930,3 +930,279 @@ button {
     transition-duration: .01ms !important;
   }
 }
+
+/* =========================================
+   GODSPEED — FULL-SCREEN CHATROOM REDESIGN
+   ========================================= */
+
+/* Prevent overlapping and horizontal scrolling */
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  overflow-x: hidden;
+}
+
+.app-shell {
+  position: relative;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #FFF2DA;
+}
+
+/* Dashboard layout */
+.dashboard {
+  position: relative;
+  min-height: calc(100dvh - 70px);
+  overflow: hidden;
+}
+
+/* Normal dashboard action circles */
+.action-area {
+  position: relative;
+  z-index: 5;
+}
+
+/* Chatroom takes over the entire screen */
+.app-shell.chat-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #080808;
+  color: #FFF2DA;
+  transition: background .5s ease;
+}
+
+.app-shell.chat-mode .dashboard {
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  background: #080808;
+  overflow: hidden;
+}
+
+/* Hide dashboard-only content */
+.app-shell.chat-mode .projects-section,
+.app-shell.chat-mode .dashboard-dome {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(.94);
+  transition:
+    opacity .35s ease,
+    transform .5s ease,
+    visibility .35s;
+}
+
+.app-shell.chat-mode .top-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: #080808;
+  border: none;
+}
+
+/* Hide hamburger and divider */
+.app-shell.chat-mode .hamburger,
+.app-shell.chat-mode .header-divider {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Hide original floating circles */
+.app-shell.chat-mode .action-area {
+  position: absolute;
+  top: 66px;
+  left: 0;
+  right: 0;
+  height: 54px;
+  z-index: 35;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  opacity: 1;
+  transform: none;
+  background: #080808;
+}
+
+/* Turn the three circles into slim utility bars */
+.app-shell.chat-mode .voice-circle,
+.app-shell.chat-mode .upload-circle,
+.app-shell.chat-mode .brain-circle {
+  position: relative !important;
+  inset: auto !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: auto !important;
+  height: 38px !important;
+  min-width: 0;
+  flex: 1;
+  max-width: 125px;
+  border-radius: 22px !important;
+  padding: 0 9px !important;
+  margin: 0 !important;
+  transform: none !important;
+  font-size: 11px !important;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #191919 !important;
+  color: #FFF2DA !important;
+  border: 1px solid #444 !important;
+  box-shadow: none !important;
+  white-space: nowrap;
+}
+
+/* Remove dashboard stems and dome */
+.app-shell.chat-mode .action-stems,
+.app-shell.chat-mode .dashboard-dome {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* Dedicated conversation area */
+.app-shell.chat-mode .message-layer {
+  position: absolute !important;
+  z-index: 20;
+  top: 128px !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 88px !important;
+  width: 100% !important;
+  height: auto !important;
+  padding: 18px 16px 30px !important;
+  margin: 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 15px;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  background: #080808 !important;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Message bubbles */
+.app-shell.chat-mode .message {
+  position: relative;
+  max-width: 88%;
+  width: fit-content;
+  padding: 13px 16px;
+  border-radius: 17px;
+  line-height: 1.55;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  animation: messageAppear .35s ease both;
+}
+
+.app-shell.chat-mode .message.user {
+  align-self: flex-end;
+  background: #252525;
+  color: #FFF2DA;
+  border: 1px solid #383838;
+  border-bottom-right-radius: 5px;
+}
+
+.app-shell.chat-mode .message.assistant {
+  align-self: flex-start;
+  background: transparent;
+  color: #FFF2DA;
+  border: 1px solid #303030;
+  border-bottom-left-radius: 5px;
+}
+
+.app-shell.chat-mode .message.error {
+  color: #ff9a9a;
+}
+
+/* Chat input fixed at bottom */
+.app-shell.chat-mode .ai-capsule {
+  position: fixed !important;
+  z-index: 50 !important;
+  left: 12px !important;
+  right: 12px !important;
+  bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  width: auto !important;
+  max-width: none !important;
+  margin: 0 !important;
+  background: #1b1b1b !important;
+  border: 1px solid #454545 !important;
+  border-radius: 30px !important;
+  box-shadow: 0 5px 25px #0008;
+}
+
+/* Back button */
+.chat-back-button {
+  display: none;
+}
+
+.app-shell.chat-mode .chat-back-button {
+  position: fixed;
+  z-index: 60;
+  top: 15px;
+  left: 14px;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 50%;
+  border: 1px solid #444;
+  background: #191919;
+  color: #FFF2DA;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+/* Profile button stays accessible */
+.app-shell.chat-mode .profile-button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Transition */
+@keyframes messageAppear {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Small phone screens */
+@media (max-width: 380px) {
+  .app-shell.chat-mode .action-area {
+    gap: 5px;
+    padding: 0 7px;
+  }
+
+  .app-shell.chat-mode .voice-circle,
+  .app-shell.chat-mode .upload-circle,
+  .app-shell.chat-mode .brain-circle {
+    font-size: 10px !important;
+    padding: 0 5px !important;
+  }
+
+  .app-shell.chat-mode .message-layer {
+    padding-left: 11px !important;
+    padding-right: 11px !important;
+  }
+}
+
