@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#FFF2DA">
   <title>GODSPEED</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,143 +11,204 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
 <body>
-<div class="app-shell">
 
-  <!-- HEADER -->
-  <header class="top-header">
-    <button class="hamburger" type="button" onclick="toggleDrawer()" aria-label="Open menu">☰</button>
-    <div class="header-divider"></div>
-    <div class="wordmark">GODSPEED</div>
-    <button class="profile-button" type="button" onclick="openProfile()" aria-label="Profile">◉</button>
-  </header>
+<div class="app-shell" id="appShell">
 
-  <!-- DASHBOARD -->
-  <main class="dashboard">
+  <!-- DASHBOARD SCREEN -->
+  <main class="dashboard-screen" id="dashboardScreen">
 
-    <section class="action-area">
-      <div class="action-stems"></div>
-
-      <button class="voice-circle" type="button" onclick="startVoice()">
-        <span class="action-icon">◖</span>
-        <span>Voice</span>
+    <header class="top-header">
+      <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu">
+        <span></span><span></span><span></span>
       </button>
-
-      <button class="upload-circle" type="button" onclick="document.getElementById('file').click()">
-        <span class="action-icon">↑</span>
-        <span>Upload File</span>
+      <div class="header-divider"></div>
+      <div class="wordmark">GODSPEED</div>
+      <button class="profile-button" onclick="openProfile()" aria-label="Account">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="15" r="9" fill="#080808"/>
+          <path d="M7 43c0-10 7-16 17-16s17 6 17 16" fill="#080808"/>
+        </svg>
       </button>
+    </header>
 
-      <button class="brain-circle" type="button" onclick="openBrain()">
-        <span class="action-icon">✳</span>
-        <span>Update Brain</span>
-      </button>
-    </section>
+    <section class="dashboard-stage">
 
-    <svg class="dashboard-dome" viewBox="0 0 853 974" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M 0 148 C 95 62 245 0 426.5 0 C 608 0 758 62 853 148 L 853 974 L 0 974 Z" fill="#080808"/>
-    </svg>
+      <div class="action-stems" aria-hidden="true">
+        <span class="stem stem-left"></span>
+        <span class="stem stem-centre"></span>
+        <span class="stem stem-right"></span>
+      </div>
 
-    <section class="projects-section">
-      <h1>Previous Projects</h1>
+      <div class="action-buttons">
 
-      <div class="project-list">
+        <button class="action-circle voice-circle" onclick="startVoice()">
+          <svg viewBox="0 0 64 72" aria-hidden="true">
+            <rect x="23" y="5" width="18" height="39" rx="9"/>
+            <path d="M14 32v5a18 18 0 0 0 36 0v-5M32 55v12M22 67h20"/>
+          </svg>
+          <span>Voice</span>
+        </button>
 
-        <div class="project-row" onclick="openProject('Project Brief')">
-          <div class="project-info">
-            <strong>Project Brief</strong>
-            <span>Today, 9:24 AM</span>
-          </div>
-          <button type="button" class="project-menu-button" onclick="showProjectMenu(event,'Project Brief')">•••</button>
-        </div>
+        <button class="action-circle upload-circle" onclick="openUpload()">
+          <svg viewBox="0 0 80 68" aria-hidden="true">
+            <path d="M20 53H15a12 12 0 0 1-1-24 23 23 0 0 1 44-5 15 15 0 0 1 5 29H60"/>
+            <path d="M40 60V31M28 43l12-12 12 12"/>
+          </svg>
+          <span>Upload File</span>
+        </button>
 
-        <div class="project-row" onclick="openProject('Business Plan')">
-          <div class="project-info">
-            <strong>Business Plan</strong>
-            <span>Yesterday, 5:17 PM</span>
-          </div>
-          <button type="button" class="project-menu-button" onclick="showProjectMenu(event,'Business Plan')">•••</button>
-        </div>
-
-        <div class="project-row" onclick="openProject('Q3 Report')">
-          <div class="project-info">
-            <strong>Q3 Report</strong>
-            <span>Apr 20, 2025</span>
-          </div>
-          <button type="button" class="project-menu-button" onclick="showProjectMenu(event,'Q3 Report')">•••</button>
-        </div>
-
-        <div class="project-row" onclick="openProject('Research Notes')">
-          <div class="project-info">
-            <strong>Research Notes</strong>
-            <span>Apr 18, 2025</span>
-          </div>
-          <button type="button" class="project-menu-button" onclick="showProjectMenu(event,'Research Notes')">•••</button>
-        </div>
+        <button class="action-circle brain-circle" onclick="openBrain()">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M32 8c-5-7-17-4-17 5-9 0-13 12-6 18-6 8 0 19 9 19 1 9 10 12 16 6V12"/>
+            <path d="M32 8c5-7 17-4 17 5 9 0 13 12 6 18 6 8 0 19-9 19-1 9-10 12-16 6"/>
+            <path d="M16 19c7 0 10 5 9 11M8 31c7-2 12 2 12 9M48 19c-7 0-10 5-9 11m17 1c-7-2-12 2-12 9M22 49l10-7 10 7"/>
+          </svg>
+          <span>Update<br>Brain</span>
+        </button>
 
       </div>
+
+      <svg class="dashboard-dome" viewBox="0 0 853 974" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M 0 148 C 95 62 245 0 426.5 0 C 608 0 758 62 853 148 L 853 974 L 0 974 Z"/>
+      </svg>
+
+      <section class="projects-section">
+        <h1>Previous Projects</h1>
+
+        <div class="project-list">
+
+          <article class="project-row" onclick="openProject('Project Brief')">
+            <div class="file-icon file-blue">
+              <svg viewBox="0 0 56 70"><path d="M8 2h27l15 15v49H8z"/><path d="M35 2v16h15" class="fold"/><path d="M17 31h24M17 41h24M17 51h20" class="file-lines"/></svg>
+            </div>
+            <div class="project-info">
+              <strong>Project Brief</strong>
+              <span>Today, 9:24 AM</span>
+            </div>
+            <button class="project-menu-button" onclick="showProjectMenu(event,'Project Brief')" aria-label="Project menu">⋮</button>
+          </article>
+
+          <article class="project-row" onclick="openProject('Business Plan')">
+            <div class="file-icon file-red">
+              <svg viewBox="0 0 56 70"><path d="M8 2h27l15 15v49H8z"/><path d="M35 2v16h15" class="fold"/><text x="15" y="49" class="pdf-mark">PDF</text></svg>
+            </div>
+            <div class="project-info">
+              <strong>Business Plan</strong>
+              <span>Yesterday, 5:17 PM</span>
+            </div>
+            <button class="project-menu-button" onclick="showProjectMenu(event,'Business Plan')" aria-label="Project menu">⋮</button>
+          </article>
+
+          <article class="project-row" onclick="openProject('Q3 Report')">
+            <div class="file-icon file-green">
+              <svg viewBox="0 0 56 70"><path d="M8 2h27l15 15v49H8z"/><path d="M35 2v16h15" class="fold"/><text x="14" y="50" class="xlsx-mark">X</text></svg>
+            </div>
+            <div class="project-info">
+              <strong>Q3 Report</strong>
+              <span>Apr 20, 2025</span>
+            </div>
+            <button class="project-menu-button" onclick="showProjectMenu(event,'Q3 Report')" aria-label="Project menu">⋮</button>
+          </article>
+
+          <article class="project-row" onclick="openProject('Research Notes')">
+            <div class="file-icon file-white">
+              <svg viewBox="0 0 56 70"><path d="M8 2h27l15 15v49H8z"/><path d="M35 2v16h15" class="fold"/><path d="M17 31h24M17 41h24M17 51h20" class="file-lines"/></svg>
+            </div>
+            <div class="project-info">
+              <strong>Research Notes</strong>
+              <span>Apr 18, 2025</span>
+            </div>
+            <button class="project-menu-button" onclick="showProjectMenu(event,'Research Notes')" aria-label="Project menu">⋮</button>
+          </article>
+
+        </div>
+      </section>
     </section>
+
+    <form class="ai-capsule" id="chatForm">
+      <button class="g-logo" type="button" onclick="goHome()">G</button>
+      <input id="prompt" type="text" placeholder="Ask GODSPEED anything..." autocomplete="off">
+      <button class="send-button" id="send" type="submit" aria-label="Send">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M5 22L43 5 30 43 22 27 5 22Z"/>
+          <path d="M22 27L43 5"/>
+        </svg>
+      </button>
+    </form>
+
   </main>
 
-  <!-- CHAT INPUT -->
-  <form class="ai-capsule" id="chatForm">
-    <button class="g-logo" type="button" onclick="goHome()">G</button>
-    <input id="prompt" type="text" placeholder="Ask GODSPEED anything..." autocomplete="off">
-    <button id="send" type="submit" aria-label="Send message">↑</button>
-  </form>
+  <!-- SEPARATE CHATROOM SCREEN -->
+  <main class="chat-screen" id="chatScreen" aria-hidden="true">
 
-  <!-- CHAT MESSAGES -->
-  <div id="messages" class="message-layer" aria-live="polite"></div>
+    <header class="chat-header">
+      <button class="chat-back-button" onclick="returnToDashboard()" aria-label="Back to dashboard">←</button>
+      <div class="chat-wordmark">GODSPEED</div>
+    </header>
+
+    <nav class="chat-tools" aria-label="GODSPEED tools">
+      <button onclick="startVoice()">Voice</button>
+      <button onclick="openUpload()">Upload File</button>
+      <button onclick="openBrain()">Update Brain</button>
+    </nav>
+
+    <section class="chat-conversation" id="messages" aria-live="polite"></section>
+
+    <form class="chat-input-capsule" id="chatRoomForm">
+      <button class="g-logo" type="button" onclick="returnToDashboard()">G</button>
+      <input id="chatPrompt" type="text" placeholder="Ask GODSPEED anything..." autocomplete="off">
+      <button class="send-button" type="submit" aria-label="Send">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M5 22L43 5 30 43 22 27 5 22Z"/>
+          <path d="M22 27L43 5"/>
+        </svg>
+      </button>
+    </form>
+
+  </main>
 
   <!-- FILE PICKER -->
-  <input
-    type="file"
-    id="file"
-    hidden
-    multiple
+  <input type="file" id="file" hidden multiple
     accept=".pdf,.docx,.xlsx,.csv,.txt,.pptx,.md"
-    onchange="uploadFiles(this.files)"
-  >
+    onchange="uploadFiles(this.files)">
 
-  <!-- DRAWER -->
-  <div id="drawerBackdrop" class="modal-backdrop" onclick="closeDrawer()"></div>
+  <!-- NAVIGATION DRAWER -->
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+  <aside class="navigation-drawer" id="navigationDrawer">
+    <button onclick="openLibrary()">Documents</button>
+    <button onclick="openSettings()">Settings</button>
+    <button onclick="goHome()">Dashboard</button>
+  </aside>
 
-  <nav id="navigationDrawer" class="navigation-drawer">
-    <button type="button" onclick="openLibrary()">Documents</button>
-    <button type="button" onclick="openSettings()">Settings</button>
-    <button type="button" onclick="goHome()">Dashboard</button>
-  </nav>
-
-  <!-- PROFILE -->
-  <div id="profilePanel" class="modal-backdrop" onclick="closeProfile(event)">
-    <div class="modal-panel" onclick="event.stopPropagation()">
-      <button class="modal-close" type="button" onclick="closeProfile()">×</button>
+  <!-- PROFILE PANEL -->
+  <div class="modal-backdrop" id="profilePanel" onclick="closeProfile(event)">
+    <section class="modal-panel" onclick="event.stopPropagation()">
+      <button class="modal-close" onclick="closeProfile()">×</button>
       <h2>Account</h2>
       <p>GODSPEED Intelligence</p>
-    </div>
+    </section>
   </div>
 
-  <!-- KNOWLEDGE -->
-  <div id="brainPanel" class="modal-backdrop" onclick="closeBrain(event)">
-    <div class="modal-panel" onclick="event.stopPropagation()">
-      <button class="modal-close" type="button" onclick="closeBrain()">×</button>
+  <!-- KNOWLEDGE PANEL -->
+  <div class="modal-backdrop" id="brainPanel" onclick="closeBrain(event)">
+    <section class="modal-panel" onclick="event.stopPropagation()">
+      <button class="modal-close" onclick="closeBrain()">×</button>
       <h2>Update Brain</h2>
       <p>Upload documents to expand GODSPEED's knowledge.</p>
-      <button type="button" onclick="document.getElementById('file').click();closeBrain()">Upload documents</button>
-    </div>
+      <button onclick="openUpload();closeBrain()">Upload documents</button>
+    </section>
   </div>
 
   <!-- PROJECT MENU -->
-  <div id="projectContextMenu" class="project-context-menu">
-    <button type="button" onclick="renameProject()">Rename</button>
-    <button type="button" onclick="shareProject()">Share</button>
-    <button type="button" onclick="downloadProject()">Download</button>
-    <button type="button" onclick="deleteProject()">Delete</button>
+  <div class="project-context-menu" id="projectContextMenu">
+    <button onclick="renameProject()">Rename</button>
+    <button onclick="shareProject()">Share</button>
+    <button onclick="downloadProject()">Download</button>
+    <button class="delete-action" onclick="deleteProject()">Delete</button>
   </div>
 
-  <!-- TOAST -->
-  <div id="toast" class="toast"></div>
+  <div class="toast" id="toast"></div>
 
 </div>
 
