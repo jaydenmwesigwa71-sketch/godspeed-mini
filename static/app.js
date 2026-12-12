@@ -576,3 +576,250 @@ document.addEventListener("DOMContentLoaded", () => {
 
   console.log("GODSPEED initialized.");
 });
+
+// ==========================================
+// GODSPEED DOCUMENT EDITOR
+// ==========================================
+document.addEventListener("DOMContentLoaded", () => {
+  const tools = document.querySelector(".chat-tools");
+  if (!tools || document.getElementById("godspeedEditorButton")) return;
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #godspeedEditorButton {
+      border: 1px solid #d6c6a9;
+      border-radius: 22px;
+      padding: 9px 14px;
+      background: #fff2da;
+      color: #080808;
+      font: 700 12px Manrope, sans-serif;
+      cursor: pointer;
+    }
+    #godspeedEditor {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(0,0,0,.72);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      font-family: Manrope, sans-serif;
+    }
+    #godspeedEditor.open { display: flex; }
+    #godspeedEditor .editor-panel {
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #fff2da;
+      color: #080808;
+      border-radius: 18px;
+      padding: 22px;
+      box-sizing: border-box;
+    }
+    #godspeedEditor h2 { margin: 0 0 8px; }
+    #godspeedEditor p { font-size: 13px; }
+    #godspeedEditor select,
+    #godspeedEditor textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px;
+      margin: 8px 0 14px;
+      border: 1px solid #c9b99d;
+      border-radius: 10px;
+      background: white;
+      color: #080808;
+      font: 14px Manrope, sans-serif;
+    }
+    #godspeedEditor textarea {
+      min-height: 110px;
+      resize: vertical;
+    }
+    #godspeedEditor button {
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 4px 5px 4px 0;
+      background: #080808;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #godspeedEditor button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+    #godspeedEditor .editor-close {
+      float: right;
+      background: transparent;
+      color: #080808;
+      font-size: 23px;
+      padding: 0 5px;
+    }
+    #godspeedEditorPreview {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: white;
+      border-radius: 10px;
+      padding: 12px;
+      max-height: 260px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    #godspeedEditorStatus {
+      font-size: 13px;
+      margin: 10px 0;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const button = document.createElement("button");
+  button.id = "godspeedEditorButton";
+  button.type = "button";
+  button.textContent = "Edit Documents";
+  tools.appendChild(button);
+
+  const modal = document.createElement("div");
+  modal.id = "godspeedEditor";
+  modal.innerHTML = `
+    <section class="editor-panel">
+      <button class="editor-close" id="godspeedEditorClose"
+        aria-label="Close">×</button>
+      <h2>Document Editor</h2>
+      <p>Select a Word document and tell GODSPEED what to change.</p>
+
+      <label for="godspeedDocumentSelect">Your documents</label>
+      <select id="godspeedDocumentSelect">
+        <option value="">Loading documents...</option>
+      </select>
+
+      <label for="godspeedEditInstructions">Editing instructions</label>
+      <textarea id="godspeedEditInstructions"
+        placeholder="Example: Rewrite this report professionally, improve its structure, correct grammar and strengthen the conclusion."></textarea>
+
+      <button id="godspeedRunEdit" type="button">Edit Document</button>
+      <div id="godspeedEditorStatus" role="status"></div>
+
+      <h3 id="godspeedPreviewHeading" hidden>Edited document preview</h3>
+      <div id="godspeedEditorPreview" hidden></div>
+      <a id="godspeedDownloadLink" hidden
+        style="display:inline-block;margin-top:12px;color:#080808;font-weight:800">
+        Download edited Word document
+      </a>
+    </section>
+  `;
+  document.body.appendChild(modal);
+
+  const select = modal.querySelector("#godspeedDocumentSelect");
+  const instructions = modal.querySelector("#godspeedEditInstructions");
+  const runButton = modal.querySelector("#godspeedRunEdit");
+  const status = modal.querySelector("#godspeedEditorStatus");
+  const preview = modal.querySelector("#godspeedEditorPreview");
+  const previewHeading = modal.querySelector("#godspeedPreviewHeading");
+  const download = modal.querySelector("#godspeedDownloadLink");
+
+  async function loadDocuments() {
+    select.innerHTML = '<option value="">Loading documents...</option>';
+    try {
+      const response = await fetch("/documents");
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load documents.");
+      }
+
+      select.innerHTML = '<option value="">Choose a document</option>';
+
+      (data.documents || []).forEach(doc => {
+        const option = document.createElement("option");
+        option.value = doc.id;
+        option.textContent = doc.name;
+        select.appendChild(option);
+      });
+
+      if (!data.documents || !data.documents.length) {
+        select.innerHTML = '<option value="">No uploaded documents yet</option>';
+      }
+    } catch (error) {
+      select.innerHTML = '<option value="">Could not load documents</option>';
+      status.textContent = error.message;
+    }
+  }
+
+  function openEditor() {
+    modal.classList.add("open");
+    status.textContent = "";
+    preview.hidden = true;
+    previewHeading.hidden = true;
+    download.hidden = true;
+    loadDocuments();
+  }
+
+  function closeEditor() {
+    modal.classList.remove("open");
+  }
+
+  button.addEventListener("click", openEditor);
+  modal.querySelector("#godspeedEditorClose")
+    .addEventListener("click", closeEditor);
+
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeEditor();
+  });
+
+  runButton.addEventListener("click", async () => {
+    const docId = select.value;
+    const editInstructions = instructions.value.trim();
+
+    if (!docId) {
+      status.textContent = "Please select a document.";
+      return;
+    }
+
+    if (!editInstructions) {
+      status.textContent = "Please describe the changes you want.";
+      return;
+    }
+
+    runButton.disabled = true;
+    runButton.textContent = "Editing...";
+    status.textContent = "GODSPEED is editing your document. Please wait.";
+    preview.hidden = true;
+    previewHeading.hidden = true;
+    download.hidden = true;
+
+    try {
+      const response = await fetch("/edit-document/" + encodeURIComponent(docId), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions: editInstructions })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Document editing failed.");
+      }
+
+      preview.textContent = data.preview || "Your edited document is ready.";
+      preview.hidden = false;
+      previewHeading.hidden = false;
+
+      download.href = data.download_url;
+      download.download = data.name || "GODSPEED_edited.docx";
+      download.hidden = false;
+
+      status.textContent = "Your edited document is ready.";
+    } catch (error) {
+      status.textContent = "Unable to edit: " + error.message;
+    } finally {
+      runButton.disabled = false;
+      runButton.textContent = "Edit Document";
+    }
+  });
+
+  console.log("GODSPEED Document Editor loaded.");
+});
+
